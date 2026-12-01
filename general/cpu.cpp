@@ -4,7 +4,6 @@
 #include <winternl.h>
 #include <sysinfoapi.h>
 #include <powrprof.h>
-#include <pdh.h>
 #include <comdef.h>
 #include <wbemidl.h>
 #include <oleauto.h>
@@ -35,6 +34,22 @@ void Cpu::initialize(Cpu &cpu){
         cores = cpu.coreCount();
         cache = cpu.cacheAmounts();
         processors = cpu.processorCount();
+        virtualization = cpu.virtualizationState();
+
+        cpu.counter = std::make_unique<ClockSpeedCounters>();
+        cpu.counter->status = PdhOpenQuery(nullptr, 0, &cpu.counter->phQ);
+        if(cpu.counter->status != ERROR_SUCCESS){
+            std::string errorMsg = GeneralFunctions::formattedError("Query Opening", cpu.counter->status);
+            throw std::runtime_error(errorMsg);
+        }
+        LPCWSTR counter = L"\\Processor Information(_Total)\\% Processor Performance";
+
+        cpu.counter->status = PdhAddEnglishCounterW(cpu.counter->phQ, counter, 0, &cpu.counter->phC);
+        if(cpu.counter->status != ERROR_SUCCESS){
+            PdhCloseQuery(cpu.counter->phQ);
+            std::string errorMsg = GeneralFunctions::formattedError("Adding English Counter", cpu.counter->status);
+            throw std::runtime_error(errorMsg);
+        }
     });
 }
 
@@ -464,6 +479,10 @@ const std::array<double, 3> Cpu::getCache() const noexcept{
 
 unsigned int Cpu::getProcessors() const noexcept{
     return processors;
+}
+
+const bool Cpu::getVirtualization() const noexcept{
+    return virtualization;
 }
 
 bool Cpu::virtualizationState(){

@@ -3,6 +3,7 @@
 
 #include "processes.hpp"
 #include <windows.h>
+#include <pdh.h>
 #include <string>
 #include <array>
 #include <variant>
@@ -23,18 +24,28 @@ struct CpuUsageSample{
     ULONGLONG sampleAtMs;
 };
 
+struct ClockSpeedCounters{
+    PDH_HQUERY phQ = nullptr;
+    PDH_HCOUNTER phC = nullptr;
+    PDH_STATUS status;
+};
+
 class Cpu{
     private:
         Processes processes;
         std::unordered_map<DWORD, ProcessCpuSample> previousSamples;
-        std::unique_ptr<CpuUsageSample> pastSample;
+        std::unique_ptr<CpuUsageSample> pastSample = nullptr;
+        std::unique_ptr<ClockSpeedCounters> counter = nullptr;
+        bool clockSpeedCounterAdded;
         inline static std::once_flag initFlag;
         inline static std::string name = "";
         inline static unsigned short cores = -1;
         inline static std::array<double, 3> cache = std::array<double,3>();
         inline static unsigned int processors = -1;
+        inline static bool virtualization = false;
 
         static void initialize(Cpu& cpu);
+
         //Helper that converts FILETIME fields to unsigned long long
         unsigned long long fileTimeToULL(const FILETIME& ft);
         //Helper that returns CPU base speed
@@ -53,6 +64,7 @@ class Cpu{
         std::array<double, 3> cacheAmounts();
         //Returns number of logical processors
         unsigned int processorCount();
+        bool virtualizationState();
     public:
         Cpu(){
             processes = Processes();
@@ -76,7 +88,7 @@ class Cpu{
         unsigned short getCores() const noexcept;
         const std::array<double, 3> getCache() const noexcept;
         unsigned int getProcessors() const noexcept;
-        bool virtualizationState();
+        const bool getVirtualization() const noexcept;
 };
 
 #endif

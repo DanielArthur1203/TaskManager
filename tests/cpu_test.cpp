@@ -24,8 +24,3 @@ TEST(Cpu, upTime){
     ASSERT_NO_FATAL_FAILURE(a.upTime());
     EXPECT_NE(a.upTime(), "");
 }
-
-TEST(Cpu, virtualizationState){
-    bool ans = a.virtualizationState();
-    EXPECT_TRUE(ans == true);
-}

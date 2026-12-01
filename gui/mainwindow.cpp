@@ -9,10 +9,6 @@
 #include <QTextEdit>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
-#include <QTextCursor>
-#include <QTextTable>
-#include <QTextTableFormat>
-#include <QTextCharFormat>
 #include <future>
 #include <thread>
 #include <objbase.h>
@@ -275,16 +271,13 @@ void MainWindow::addPageToHardwareStackedWidget(QStackedWidget *widget, const QS
     layout->setSpacing(0);
     auto strings = handleTextDeduction(s);
     auto text = new QTextEdit();
+    text->setPlainText(strings[0].trimmed() + "\n" + strings[1]);
+    text->setReadOnly(true);
+    text->setFixedHeight(text->fontMetrics().height() * 2 + 12);
 
-    QTextCursor cursor(text->textCursor());
-    cursor.movePosition(QTextCursor::End);
-
-    QTableWidget* tableWidget = new QTableWidget(1, 2, text);
+    QTableWidget* tableWidget = new QTableWidget(0, 2, page);
     tableWidget->setFrameShape(QFrame::NoFrame);
     tableWidget->setShowGrid(false);
-    tableWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    tableWidget->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    
     tableWidget->horizontalHeader()->setVisible(false);
     tableWidget->verticalHeader()->setVisible(false);
     tableWidget->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
@@ -292,35 +285,12 @@ void MainWindow::addPageToHardwareStackedWidget(QStackedWidget *widget, const QS
     tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
     tableWidget->setSelectionMode(QAbstractItemView::NoSelection);
     tableWidget->setFocusPolicy(Qt::NoFocus);
-    tableWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed); 
-
-
-    QTableWidgetItem* leftItem = new QTableWidgetItem(strings[0]);
-    leftItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    tableWidget->setItem(0, 0, leftItem);
-
-    QTableWidgetItem* rightItem = new QTableWidgetItem(strings[1]);
-    rightItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    tableWidget->setItem(0, 1, rightItem);
-
-    int contentWidth = text->viewport()->width() - (text->document()->documentMargin() * 2);
-    tableWidget->setFixedWidth(contentWidth);
+    tableWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     tableWidget->setFixedHeight(tableWidget->rowHeight(0));
 
-    tableWidget->setParent(text->viewport());
-    tableWidget->show();
-
-    QTextBlockFormat blockFormat;
-    blockFormat.setBottomMargin(tableWidget->height());
-    cursor.setBlockFormat(blockFormat);
-    
-    QRect rect = text->cursorRect(cursor);
-    tableWidget->move(text->document()->documentMargin(), rect.top());
-
-    cursor.insertBlock();
+    layout->addWidget(text);
+    layout->addItem(new QSpacerItem(20, 40, QSizePolicy::Minimum, QSizePolicy::Expanding));
     layout->addWidget(tableWidget);
-    QSpacerItem* verticalSpacer = new QSpacerItem(20, 40, QSizePolicy::Minimum, QSizePolicy::Expanding);
-    layout->addSpacerItem(verticalSpacer);
     page->setLayout(layout);
     widget->addWidget(page);
 }
@@ -328,51 +298,35 @@ void MainWindow::addPageToHardwareStackedWidget(QStackedWidget *widget, const QS
 std::array<QString, 2> MainWindow::handleTextDeduction(const QString &s){
     std::array<QString, 2> strings;
     if(s.contains("CPU")){
-        std::string left = "CPU";
-        std::string right = hardware->cpu.getName();
-        strings[0] = QString::fromStdString(left);
-        strings[1] = QString::fromStdString(right);
+        strings[0] = "CPU";
+        strings[1] = QString::fromStdString(hardware->cpu.getName());
     }
     else if(s.contains("Memory")){
-        std::wstring left = L"Memory\t\t\t";
-        std::wstring right = hardware->memory.getName();
-        strings[0] = QString::fromStdWString(left);
-        strings[1] = QString::fromStdWString(right);
+        strings[0] = "Memory";
+        strings[1] = QString::fromStdWString(hardware->memory.getName());
     }
     else if(s.contains("Disk")){
         QRegularExpression ex("Disk\\s+(\\d+)");
         QRegularExpressionMatch match = ex.match(s);
 
         if(match.hasMatch()){
-            QString cap = match.captured(1);
-            int index = cap.toInt();
-            std::wstring left = s.toStdWString();
-            std::wstring right = hardware->disks.at(index)->getManufacturerName();
-            strings[0] = QString::fromStdWString(left);
-            strings[1] = QString::fromStdWString(right);
+            const int index = match.captured(1).toInt();
+            strings[0] = s;
+            strings[1] = QString::fromStdWString(hardware->disks.at(index)->getManufacturerName());
         }
     }
     else if(s.contains("Wifi")){
-        QStringList list = s.split(u' ', Qt::SkipEmptyParts);
-        QString a = list.back();
-        int index = a.toInt();
-
-        std::wstring left = s.toStdWString();
-        std::wstring right = hardware->wifi.at(index)->getAdapterName();
-        strings[0] = QString::fromStdWString(left);
-        strings[1] = QString::fromStdWString(right);
+        const QStringList list = s.split(u' ', Qt::SkipEmptyParts);
+        const int index = list.back().toInt();
+        strings[0] = s;
+        strings[1] = QString::fromStdWString(hardware->wifi.at(index)->getAdapterName());
     }
-    else{ //Can only be GPU left
-        QStringList list = s.split(u' ', Qt::SkipEmptyParts);
-        QString a = list.back();
-        int index = a.toInt();
-
-        std::wstring left = s.toStdWString();
-        std::wstring right = hardware->gpus.at(index)->getName();
-        strings[0] = QString::fromStdWString(left);
-        strings[1] = QString::fromStdWString(right);
+    else{
+        const QStringList list = s.split(u' ', Qt::SkipEmptyParts);
+        const int index = list.back().toInt();
+        strings[0] = s;
+        strings[1] = QString::fromStdWString(hardware->gpus.at(index)->getName());
     }
-
     return strings;
 }
 

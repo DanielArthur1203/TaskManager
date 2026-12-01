@@ -81,7 +81,7 @@ const int UsageStats::getPid() const noexcept{
     return data->pid;
 }
 
-//New Daemon methods below
+//Daemon methods below
 //__________________________________________________________________________________________
 
 void UsageStatsDaemon::registerHolder(const std::shared_ptr<DataHolder> &data){

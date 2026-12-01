@@ -54,7 +54,6 @@ struct Hardware{
 struct HardwareInitResult{
     std::shared_ptr<Hardware> hardware;
     QString err;
-
 };
 
 class MainWindow : public QMainWindow{
