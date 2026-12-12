@@ -71,6 +71,7 @@ class MainWindow : public QMainWindow{
         std::shared_ptr<Hardware> hardware;
         std::map<std::string, UsageStats, Comparison> map;
         std::unordered_map<QString, int> nameIndexMap;
+
         //Gets what's new
         std::vector<std::string> getDifferences1(std::list<std::string>& names);
         //Gets what is old and should be deleted
@@ -84,6 +85,8 @@ class MainWindow : public QMainWindow{
         HardwareInfoBox* makeTextBox(const QString& s, QFrame* frame);
         void addPageToHardwareStackedWidget(QStackedWidget* widget, const QString& s);
         std::array<QString, 2> handleTextDeduction(const QString& s);
+        std::list<QTextEdit*> fillPageBox(const QString& s);
+        QTextEdit* makeSpecialHeightBox(const std::string& text);
     private slots:
         void refreshProcesses();
         void scrollStopped();

@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "processes.hpp"
+#include "../general/general_functions.hpp"
 #include <QMessageBox>
 #include <QTableWidget>
 #include <QScrollBar>
@@ -266,7 +267,11 @@ HardwareInfoBox *MainWindow::makeTextBox(const QString &s, QFrame* frame){
 
 void MainWindow::addPageToHardwareStackedWidget(QStackedWidget *widget, const QString& s){
     QWidget* page = new QWidget();
-    QVBoxLayout* layout = new QVBoxLayout(page);
+    QHBoxLayout* pageLayout = new QHBoxLayout(page);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    pageLayout->setSpacing(0);
+
+    QVBoxLayout* layout = new QVBoxLayout();
     layout->setContentsMargins(0, 0, 0, 0); 
     layout->setSpacing(0);
     auto strings = handleTextDeduction(s);
@@ -275,23 +280,24 @@ void MainWindow::addPageToHardwareStackedWidget(QStackedWidget *widget, const QS
     text->setReadOnly(true);
     text->setFixedHeight(text->fontMetrics().height() * 2 + 12);
 
-    QTableWidget* tableWidget = new QTableWidget(0, 2, page);
-    tableWidget->setFrameShape(QFrame::NoFrame);
-    tableWidget->setShowGrid(false);
-    tableWidget->horizontalHeader()->setVisible(false);
-    tableWidget->verticalHeader()->setVisible(false);
-    tableWidget->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    tableWidget->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    tableWidget->setSelectionMode(QAbstractItemView::NoSelection);
-    tableWidget->setFocusPolicy(Qt::NoFocus);
-    tableWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    tableWidget->setFixedHeight(tableWidget->rowHeight(0));
-
     layout->addWidget(text);
     layout->addItem(new QSpacerItem(20, 40, QSizePolicy::Minimum, QSizePolicy::Expanding));
-    layout->addWidget(tableWidget);
-    page->setLayout(layout);
+
+    auto detailsText = fillPageBox(s);
+    for(const auto box: detailsText){
+        layout->addWidget(box);
+    }
+
+    auto summaryText = new QTextEdit();
+    summaryText->setReadOnly(true);
+    summaryText->setFrameStyle(QFrame::NoFrame);
+    summaryText->setTextInteractionFlags(Qt::NoTextInteraction);
+    summaryText->setFixedWidth(190);
+    summaryText->setFixedHeight(text->fontMetrics().height() * 2 + 22);
+
+    pageLayout->addLayout(layout, 1);
+    pageLayout->addWidget(summaryText);
+    page->setLayout(pageLayout);
     widget->addWidget(page);
 }
 
@@ -328,6 +334,131 @@ std::array<QString, 2> MainWindow::handleTextDeduction(const QString &s){
         strings[1] = QString::fromStdWString(hardware->gpus.at(index)->getName());
     }
     return strings;
+}
+
+std::list<QTextEdit*> MainWindow::fillPageBox(const QString &s){
+    std::list<QTextEdit*> boxes;
+
+    if(s.contains("CPU")){
+        std::string coreText = "Cores:   " + std::to_string(hardware->cpu.getCores());
+        std::string processorsText = "Logical Processors:   " + std::to_string(hardware->cpu.getProcessors());
+        std::string virtualizationText = "Virtualization:\t";
+        if(hardware->cpu.getVirtualization()){
+            virtualizationText += "Enabled";
+        }
+        else{
+            virtualizationText += "Disabled";
+        }
+
+        boxes.push_back(makeSpecialHeightBox(coreText));
+        boxes.push_back(makeSpecialHeightBox(processorsText));
+        boxes.push_back(makeSpecialHeightBox(virtualizationText));
+
+        std::array<double, 3> cacheAmounts = hardware->cpu.getCache();
+
+        for(int i = 0; i < cacheAmounts.size(); i++){
+            std::string cacheText = "L" + std::to_string(i + 1) + " cache:\t" + std::to_string(static_cast<int>(cacheAmounts[i]));
+            if(i == 1){
+                cacheText += " KB";
+            }
+            else{
+                cacheText += " MB";
+            }
+            boxes.push_back(makeSpecialHeightBox(cacheText));
+        }
+    }
+    else if(s.contains("Memory")){
+        std::string speedText = "Speed:\t";
+        auto speed = hardware->memory.getSpeed();
+        if(auto val = std::get_if<unsigned long>(&speed)){
+            speedText += std::to_string(*val);
+        }
+        else{
+            speedText += "N/A";
+        }
+
+        std::string slotText = "Slots used:\t";
+        auto usedSlots = hardware->memory.getUsedSlots();
+        auto totalSlots = hardware->memory.getTotalSlots();
+        unsigned short* val1 = std::get_if<unsigned short>(&usedSlots);
+        unsigned short* val2 = std::get_if<unsigned short>(&totalSlots);
+        if(val1 && val2){
+            slotText += std::to_string(*val1) + " of " + std::to_string(*val2);
+        }
+        else{
+            slotText += "N/A";
+        }
+
+        boxes.push_back(makeSpecialHeightBox(speedText));
+        boxes.push_back(makeSpecialHeightBox(slotText));
+    }
+    else if(s.contains("Disk")){
+        QRegularExpression ex("Disk\\s+(\\d+)");
+        QRegularExpressionMatch match = ex.match(s);
+
+        if(match.hasMatch()){
+            int index = match.captured(1).toInt();
+            std::string capacityText = "Capacity:\t" + std::to_string(hardware->disks.at(index)->getDiskCapacity()) + " GB";
+            std::string typeText = "Type:\t";
+            DiskTypes type = hardware->disks.at(index)->getDiskType();
+
+            switch(type){
+                case DiskTypes::Unknown:
+                    typeText += "Unknown";
+                    break;
+                case DiskTypes::NoRootDir:
+                    typeText += "No Root Dir";
+                    break;
+                case DiskTypes::Removable:
+                    typeText += "Removable";
+                    break;
+                case DiskTypes::Fixed:
+                    typeText += "SSD(or HDD)";
+                    break;
+                case DiskTypes::Remote:
+                    typeText += "Remote";
+                    break;
+                case DiskTypes::CD_ROM:
+                    typeText += "CD-ROM";
+                    break;
+                case DiskTypes::RAMDisk:
+                    typeText += "RAM Disk";
+                    break;
+            }
+            boxes.push_back(makeSpecialHeightBox(capacityText));
+            boxes.push_back(makeSpecialHeightBox(typeText));
+        }
+    }
+    else if(s.contains("Wifi")){
+        const QStringList list = s.split(u' ', Qt::SkipEmptyParts);
+        const int index = list.back().toInt();
+
+        std::string ssidText = "SSID:\t" + GeneralFunctions::wStringToString(hardware->wifi.at(index)->SSID());
+        std::string connectionType = "Connection type:\t" + hardware->wifi.at(index)->connectionType();
+        std::string ipv4 = "IPv4 address:\t" + hardware->wifi.at(index)->ipV4Address();
+        std::string ipv6 = "IPv6 address:\t" + GeneralFunctions::wStringToString(hardware->wifi.at(index)->ipV6Address());
+        std::erase(ipv4, '\0');
+        std::erase(ipv6, '\0');
+
+        boxes.push_back(makeSpecialHeightBox(ssidText));
+        boxes.push_back(makeSpecialHeightBox(connectionType));
+        boxes.push_back(makeSpecialHeightBox(ipv4));
+        boxes.push_back(makeSpecialHeightBox(ipv6));
+    }
+    //I don't have anything for GPU
+    return boxes;    
+}
+
+QTextEdit *MainWindow::makeSpecialHeightBox(const std::string &text){
+    auto box = new QTextEdit;
+    QString qText = QString::fromStdString(text);
+    box->setReadOnly(true);
+    box->setTextInteractionFlags(Qt::NoTextInteraction);
+    box->setFrameStyle(QFrame::NoFrame);
+    box->setFixedHeight(box->fontMetrics().height() * 2 + 12);
+    box->setFixedWidth(180);
+    box->setText(qText);
+    return box; 
 }
 
 void MainWindow::refreshProcesses(){

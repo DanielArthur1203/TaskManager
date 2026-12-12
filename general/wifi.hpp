@@ -2,9 +2,7 @@
 #define WIFI_HPP
 
 #include "wifi_compat.hpp"
-#include <vector>
 #include <string>
-#include <unordered_map>
 
 class WiFi{
     private:

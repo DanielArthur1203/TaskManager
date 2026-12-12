@@ -52,10 +52,6 @@ UsageStats &UsageStats::operator=(UsageStats &&other) noexcept{
 
 }
 
-UsageStats::~UsageStats(){
-    qDebug() << "Object killed";
-}
-
 const std::variant<double, std::string> UsageStats::getCpuUsage() const noexcept{
     {
         std::lock_guard lock(data->mtx);

@@ -401,7 +401,6 @@ DiskTypes Disk::type(){
         default:
             return DiskTypes::Unknown;
     }
-    return DiskTypes::Unknown;
 }
 
 double Disk::processDiskUsage(DWORD pid){

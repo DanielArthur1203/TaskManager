@@ -80,7 +80,7 @@ class UsageStats{
 
         UsageStats(UsageStats&& other) noexcept;
         UsageStats& operator=(UsageStats&& other) noexcept;
-        ~UsageStats();
+        ~UsageStats() = default;
 
         const std::variant<double, std::string> getCpuUsage() const noexcept;
         const std::variant<double, std::string> getMemoryUsage() const noexcept;
