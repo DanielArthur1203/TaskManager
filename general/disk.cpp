@@ -25,9 +25,6 @@ unsigned long long Disk::fileTimeToULL(const FILETIME &ft){
 }
 
 ProcessDiskSample Disk::processDiskSampleReformed(DWORD pid){
-    double usage = 0;
-    double readUsage = 0;
-    double writeUsage = 0;
     ProcessDiskSample sample;
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
 
@@ -88,6 +85,78 @@ bool Disk::sampleProcessUsage(DWORD pid, double &usage){
 
     usage = bytesPerSecond / (1024.0 * 1024.0); // MiB/s
     return true;
+}
+
+DiskReadWriteSample Disk::readWriteSnap(){
+    DiskReadWriteSample sample;
+    std::wstring nameCopy = name;
+    nameCopy.erase(2); //Each name is formatted as L"C:\\"
+    std::wstring path = L"\\\\.\\" + nameCopy;
+
+    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, 
+        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+        0, NULL);
+    
+    if(h == INVALID_HANDLE_VALUE){
+        throw std::runtime_error(GeneralFunctions::formattedError("Create File Handle"));
+    }
+
+    DISK_PERFORMANCE p = DISK_PERFORMANCE{};
+    DWORD bytesRet = 0;
+
+    if(!(DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, NULL, 0, &p, sizeof(p), &bytesRet, NULL))){
+        CloseHandle(h);
+        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Performance"));
+    }
+
+    unsigned long long written = p.BytesWritten.QuadPart;
+    unsigned long long read = p.BytesRead.QuadPart;
+
+    sample.writeSample->writeUsage = written;
+    sample.writeSample->sampledAtMs = GetTickCount64();
+
+    sample.readSample->readUsage = read;
+    sample.readSample->sampledAtMs = GetTickCount64();
+    return sample;
+}
+
+SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage){
+    DiskReadWriteSample current = readWriteSnap();
+    if(!pastSample){
+        pastSample = std::make_unique<DiskReadWriteSample>(std::move(current));
+        return SampleOutcome::NoSuccess;
+    }
+
+    DiskReadWriteSample previous = std::move(*pastSample);
+
+    const auto readElapsedMs = current.readSample->sampledAtMs - previous.readSample->sampledAtMs;
+    const auto writeElapsedMs = current.writeSample->sampledAtMs - previous.writeSample->sampledAtMs;
+
+    if(readElapsedMs == 0 && writeElapsedMs == 0){
+        return SampleOutcome::NoSuccess;
+    }
+
+    const auto readDelta = current.readSample->readUsage - previous.readSample->readUsage;
+    const auto writeDelta = current.writeSample->writeUsage - previous.writeSample->writeUsage;
+
+    if(readElapsedMs == 0){
+        writeUsage = static_cast<double>(writeDelta) / (static_cast<double>(writeElapsedMs) / 1000.0);
+        writeUsage = std::round(writeUsage * 100.0) / 100.0;
+        return SampleOutcome::WriteOnlySuccess;
+    }
+    else if(writeElapsedMs == 0){
+        readUsage = static_cast<double>(readDelta) / (static_cast<double>(readElapsedMs) / 1000.0);
+        readUsage = std::round(readUsage * 100.0) / 100.0;
+        return SampleOutcome::ReadOnlySuccess;
+    }
+
+    writeUsage = static_cast<double>(writeDelta) / (static_cast<double>(writeElapsedMs) / 1000.0);
+    writeUsage = std::round(writeUsage * 100.0) / 100.0;
+    readUsage = static_cast<double>(readDelta) / (static_cast<double>(readElapsedMs) / 1000.0);
+    readUsage = std::round(readUsage * 100.0) / 100.0;
+
+    *pastSample = std::move(current);
+    return SampleOutcome::BothSuccess;
 }
 
 std::vector<std::wstring> Disk::diskNames(){
@@ -224,102 +293,6 @@ unsigned int Disk::activeTime(){
     // return map;
 }
 
-double Disk::readSpeed(){
-    //std::unordered_map<std::wstring, double> speed;
-    double speed = 0;
-    std::wstring nameCopy = name;
-    nameCopy.erase(2); //Each name is formatted as L"C:\\"
-    std::wstring path = L"\\\\.\\" + nameCopy;
-
-    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, 
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
-        0, NULL);
-    
-    if(h == INVALID_HANDLE_VALUE){
-        throw std::runtime_error(GeneralFunctions::formattedError("Create File Handle"));
-    }
-
-    DISK_PERFORMANCE p = DISK_PERFORMANCE{};
-    DWORD bytesRet = 0;
-
-    if(!(DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, NULL, 0, &p, sizeof(p), &bytesRet, NULL))){
-        CloseHandle(h);
-        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Performance"));
-    }
-
-    unsigned long long b1 = p.BytesRead.QuadPart;
-
-    auto start = steady_clock::now();
-    std::this_thread::sleep_for(seconds(1));
-
-    p = DISK_PERFORMANCE{};
-    bytesRet = 0;
-
-    if(!(DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, NULL, 0, &p, sizeof(p), &bytesRet, NULL))){
-        CloseHandle(h);
-        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Performance"));
-    }
-
-    unsigned long long b2 = p.BytesRead.QuadPart;
-    auto end = steady_clock::now();
-
-    duration<double> sec = end - start;
-    double rate = static_cast<double>((b2 - b1)) / (sec.count());
-    //speed.insert({name, rate});
-    speed = rate;
-    CloseHandle(h);
-
-    return speed;
-}
-
-double Disk::writeSpeed(){
-    //std::unordered_map<std::wstring, double> speed;
-    double speed = 0;
-    std::wstring nameCopy = name;
-    nameCopy.erase(2); //Each name is formatted as L"C:\\"
-    std::wstring path = L"\\\\.\\" + nameCopy;
-
-    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, 
-        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
-        0, NULL);
-    
-    if(h == INVALID_HANDLE_VALUE){
-        throw std::runtime_error(GeneralFunctions::formattedError("Create File Handle"));
-    }
-
-    DISK_PERFORMANCE p = DISK_PERFORMANCE{};
-    DWORD bytesRet = 0;
-
-    if(!(DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, NULL, 0, &p, sizeof(p), &bytesRet, NULL))){
-        CloseHandle(h);
-        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Performance"));
-    }
-
-    unsigned long long b1 = p.BytesWritten.QuadPart;
-
-    auto start = steady_clock::now();
-    std::this_thread::sleep_for(seconds(1));
-
-    p = DISK_PERFORMANCE{};
-    bytesRet = 0;
-
-    if(!(DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, NULL, 0, &p, sizeof(p), &bytesRet, NULL))){
-        CloseHandle(h);
-        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Performance"));
-    }
-
-    unsigned long long b2 = p.BytesWritten.QuadPart;
-    auto end = steady_clock::now();
-
-    duration<double> sec = end - start;
-    double rate = static_cast<double>((b2 - b1)) / (sec.count());
-    //speed.insert({*it, rate});
-    speed = rate;
-    CloseHandle(h);
-
-    return speed;
-}
-
 double Disk::responseTime(){
     //std::unordered_map<std::wstring, double> rTime;
     double rTime = 0;
@@ -356,6 +329,31 @@ double Disk::responseTime(){
     rTime = val.doubleValue * 1000.0;
     PdhCloseQuery(ph);
     return rTime;
+}
+
+void Disk::readAndWriteSpeed(double &readUsage, double &writeUsage, std::exception_ptr &ptr){
+    SampleOutcome outcome = SampleOutcome::NoSuccess;
+    try{
+        SampleOutcome res = sampleReadAndWrite(readUsage, writeUsage);
+        switch(res){
+            case SampleOutcome::NoSuccess:
+                res = sampleReadAndWrite(readUsage, writeUsage); 
+                if(res == SampleOutcome::ReadOnlySuccess || res == SampleOutcome::WriteOnlySuccess || res == SampleOutcome::BothSuccess){
+                    outcome = res;
+                }
+        }
+    }
+    catch(const std::exception& e){
+        ptr = std::current_exception();
+    }
+    catch(...){
+        ptr = std::current_exception();
+    }
+
+    if(outcome == SampleOutcome::NoSuccess){
+        readUsage = -1;
+        writeUsage = -1;
+    }
 }
 
 unsigned int Disk::capacity(){

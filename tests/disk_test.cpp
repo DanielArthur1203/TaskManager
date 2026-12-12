@@ -1,23 +1,15 @@
 #include "disk.hpp"
 #include "disk_factory.hpp"
 #include <gtest/gtest.h>
+#include <exception>
+#include <iostream>
 
 DiskFactory fac;
-Disk disk = *(fac.makeDisks().at(0));
+Disk disk = std::move(*(fac.makeDisks().at(0)));
 
 TEST(Disk, activeTime){
     EXPECT_NO_THROW(disk.activeTime());
     EXPECT_TRUE(disk.activeTime() >= 0);
-}
-
-TEST(Disk, readSpeed){
-    EXPECT_NO_THROW(disk.readSpeed());
-    EXPECT_TRUE(disk.readSpeed() >= 0);
-}
-
-TEST(Disk, writeSpeed){
-    EXPECT_NO_THROW(disk.writeSpeed());
-    EXPECT_TRUE(disk.writeSpeed() >= 0);
 }
 
 TEST(Disk, responseTime){
@@ -28,4 +20,13 @@ TEST(Disk, responseTime){
 
 TEST(Disk, manufacturerName){
     EXPECT_TRUE(disk.getManufacturerName() != L"" || disk.getManufacturerName() != L"N/A(Error Occurred)");
+}
+
+TEST(Disk, readAndWriteSpeed){
+    double write = -1;
+    double read = -1;
+    std::exception_ptr a;
+    
+    disk.readAndWriteSpeed(read, write, a);
+    EXPECT_TRUE(write != -1 && read != -1);
 }

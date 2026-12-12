@@ -7,6 +7,7 @@
 #include <variant>
 #include <stdexcept>
 #include <unordered_map>
+#include <memory>
 
 enum class DiskTypes{
     Unknown = 0,
@@ -18,10 +19,31 @@ enum class DiskTypes{
     RAMDisk = 6
 };
 
+enum class SampleOutcome{
+    ReadOnlySuccess,
+    WriteOnlySuccess,
+    BothSuccess,
+    NoSuccess
+};
+
 struct ProcessDiskSample{
     unsigned long long totalActivity;
     unsigned long long creationTime;
     ULONGLONG sampledAtMs; 
+};
+
+struct DiskReadWriteSample{
+    struct ReadSample{
+        unsigned long long readUsage;
+        ULONGLONG sampledAtMs;
+    };
+    struct WriteSample{
+        unsigned long long writeUsage;
+        ULONGLONG sampledAtMs;
+    };
+
+    std::unique_ptr<ReadSample> readSample = std::make_unique<ReadSample>();
+    std::unique_ptr<WriteSample> writeSample = std::make_unique<WriteSample>();
 };
 
 class Disk{
@@ -35,10 +57,13 @@ class Disk{
 
         std::vector<std::wstring> names;
         std::unordered_map<DWORD, ProcessDiskSample> previousSamples;
+        std::unique_ptr<DiskReadWriteSample> pastSample;
 
         unsigned long long fileTimeToULL(const FILETIME& ft);
         ProcessDiskSample processDiskSampleReformed(DWORD pid);
         bool sampleProcessUsage(DWORD pid, double& usage);
+        DiskReadWriteSample readWriteSnap();
+        SampleOutcome sampleReadAndWrite(double& readUsage, double& writeUsage);
         /*Returns a disks capacity in GiB
 
         Can be rather inaccurate since this method doesn't require elevated permissions 
@@ -69,12 +94,10 @@ class Disk{
         int diskNumberFromName(std::wstring& name);
         //Returns a disks percent active time
         unsigned int activeTime();
-        //Returns a disks read speed in bytes/sec
-        double readSpeed();
-        //Returns a disks write speed in bytes/sec
-        double writeSpeed();
         //Returns a disks response time in ms
         double responseTime();
+        //Assigns doubles to a disks write and write speed in bytes/sec
+        void readAndWriteSpeed(double &readUsage, double& writeUsage, std::exception_ptr& ptr);
         /*Returns the disk usage of a specific process in MiB/sec
 
         The value returned is likely inflated in comparison to something like Task Manager
