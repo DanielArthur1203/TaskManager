@@ -2,21 +2,39 @@
 #define GPU_HPP
 
 #include <windows.h>
-#include <winnt.h>
 #include <cstdint>
 #include <string>
+#include <memory>
+
+struct UtilizationSample{
+    LONGLONG runningTime;
+    LARGE_INTEGER time;
+};
 
 class GPU{
     private: 
         uint64_t id;
         LUID luid;
         std::wstring name;
+        std::unique_ptr<LARGE_INTEGER> frequency = nullptr;
+        std::unique_ptr<UtilizationSample> pastSample;
+        UINT nodeCount;
+
+        UtilizationSample utilizationSnap();
+        bool sampleUtilization(double &utilization);
     public:
         GPU() = delete;
-        GPU(uint64_t id, LUID luid, std::wstring name) : id(id), luid(luid), name(name){};
+        GPU(const GPU&) = delete;
+        GPU& operator=(const GPU&) = delete;
+
+        GPU(GPU&& other) noexcept;
+        GPU& operator=(GPU&& other) noexcept;
+        
+        GPU(uint64_t id, LUID luid, std::wstring name, UINT nodeCount) : id(id), luid(luid), name(name),
+            nodeCount(nodeCount){};
 
         //Returns an ids corresponding GPU utilization
-        double utilization();
+        void utilization(double &utilization, std::exception_ptr &ptr);
         /*Returns VRAM total corresponding to LUID
 
         Inaccurate since the VRAM value is what the OS determines is the cap for optimal performance

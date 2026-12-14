@@ -13,6 +13,8 @@ class GpuFactory{
         std::vector<uint64_t> deviceIds();
         //Returns a vector of wstrings with GPU(integrated and discrete) names
         std::vector<std::wstring> gpuNames();
+        //Returns a vector of node counts in accordance with GPU LUID
+        std::vector<UINT> nodeCount(const std::vector<LUID> &luids);
     public:
         std::vector<std::unique_ptr<GPU>> makeGPUs();
 };

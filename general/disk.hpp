@@ -35,10 +35,14 @@ struct ProcessDiskSample{
 struct DiskReadWriteSample{
     struct ReadSample{
         unsigned long long readUsage;
+        long long readTime;
+        long readCount;
         ULONGLONG sampledAtMs;
     };
     struct WriteSample{
         unsigned long long writeUsage;
+        long long writeTime;
+        long writeCount;
         ULONGLONG sampledAtMs;
     };
 
@@ -63,7 +67,7 @@ class Disk{
         ProcessDiskSample processDiskSampleReformed(DWORD pid);
         bool sampleProcessUsage(DWORD pid, double& usage);
         DiskReadWriteSample readWriteSnap();
-        SampleOutcome sampleReadAndWrite(double& readUsage, double& writeUsage);
+        SampleOutcome sampleReadAndWrite(double& readUsage, double& writeUsage, double &responseTime);
         /*Returns a disks capacity in GiB
 
         Can be rather inaccurate since this method doesn't require elevated permissions 
@@ -88,16 +92,20 @@ class Disk{
                 this->manufacturerName = manufacturerName;
             }
         };
+
+        Disk(const Disk&) = delete;
+        Disk operator=(const Disk&) = delete;
+
+        Disk(Disk&& other) noexcept;
+        Disk& operator=(Disk&& other) noexcept;
         //Returns a vector containing all current disk names
         std::vector<std::wstring> diskNames();
         //Returns a disks number from name
         int diskNumberFromName(std::wstring& name);
         //Returns a disks percent active time
         unsigned int activeTime();
-        //Returns a disks response time in ms
-        double responseTime();
-        //Assigns doubles to a disks write and write speed in bytes/sec
-        void readAndWriteSpeed(double &readUsage, double& writeUsage, std::exception_ptr& ptr);
+        //Assigns doubles to a disks write and write speed in bytes/sec along with response time in ms
+        void readAndWriteSpeed(double &readUsage, double& writeUsage, double &responseTIme, std::exception_ptr& ptr);
         /*Returns the disk usage of a specific process in MiB/sec
 
         The value returned is likely inflated in comparison to something like Task Manager

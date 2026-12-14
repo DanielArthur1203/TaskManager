@@ -2,8 +2,6 @@
 #include "general_functions.hpp"
 #include <windows.h>
 #include <winioctl.h>
-#include <psapi.h>
-#include <tlhelp32.h>
 #include <pdh.h>
 #include <sysinfoapi.h>
 #include <comdef.h>
@@ -110,17 +108,26 @@ DiskReadWriteSample Disk::readWriteSnap(){
     }
 
     unsigned long long written = p.BytesWritten.QuadPart;
+    long long wTime = p.WriteTime.QuadPart;
+    long wCount = p.WriteCount;
+
     unsigned long long read = p.BytesRead.QuadPart;
+    long long rTime = p.ReadTime.QuadPart;
+    long rCount = p.ReadCount;
 
     sample.writeSample->writeUsage = written;
+    sample.writeSample->writeTime = wTime;
+    sample.writeSample->writeCount = wCount;
     sample.writeSample->sampledAtMs = GetTickCount64();
 
     sample.readSample->readUsage = read;
+    sample.readSample->readTime = rTime;
+    sample.readSample->readCount = rCount;
     sample.readSample->sampledAtMs = GetTickCount64();
     return sample;
 }
 
-SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage){
+SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, double &responseTime){
     DiskReadWriteSample current = readWriteSnap();
     if(!pastSample){
         pastSample = std::make_unique<DiskReadWriteSample>(std::move(current));
@@ -137,16 +144,31 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage){
     }
 
     const auto readDelta = current.readSample->readUsage - previous.readSample->readUsage;
-    const auto writeDelta = current.writeSample->writeUsage - previous.writeSample->writeUsage;
+    const auto readTimeDelta = current.readSample->readTime - previous.readSample->readTime;
+    const auto readCountDelta = current.readSample->readCount - previous.readSample->readCount;
 
+    const auto writeDelta = current.writeSample->writeUsage - previous.writeSample->writeUsage;
+    const auto writeTimeDelta = current.writeSample->writeTime - previous.writeSample->writeTime;
+    const auto writeCountDelta = current.writeSample->writeCount - previous.writeSample->writeCount;
+
+    const auto totalOps = writeCountDelta + readCountDelta;
+    const long long totalTimeDelta = readTimeDelta + writeTimeDelta;
     if(readElapsedMs == 0){
         writeUsage = static_cast<double>(writeDelta) / (static_cast<double>(writeElapsedMs) / 1000.0);
         writeUsage = std::round(writeUsage * 100.0) / 100.0;
+
+        if(totalOps > 0 && totalTimeDelta != 0){
+            responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
+        }
         return SampleOutcome::WriteOnlySuccess;
     }
     else if(writeElapsedMs == 0){
         readUsage = static_cast<double>(readDelta) / (static_cast<double>(readElapsedMs) / 1000.0);
         readUsage = std::round(readUsage * 100.0) / 100.0;
+
+        if(totalOps > 0 && totalTimeDelta != 0){
+            responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
+        }
         return SampleOutcome::ReadOnlySuccess;
     }
 
@@ -155,11 +177,44 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage){
     readUsage = static_cast<double>(readDelta) / (static_cast<double>(readElapsedMs) / 1000.0);
     readUsage = std::round(readUsage * 100.0) / 100.0;
 
+    if(totalOps > 0 && totalTimeDelta != 0){
+            responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
+    }
     *pastSample = std::move(current);
     return SampleOutcome::BothSuccess;
 }
 
-std::vector<std::wstring> Disk::diskNames(){
+Disk::Disk(Disk &&other) noexcept{
+    processes = std::move(other.processes);
+    name = std::move(other.name);
+    diskNumber = std::move(other.diskNumber);
+    diskCapacity = std::move(other.diskCapacity);
+    Type = std::move(other.Type);
+    manufacturerName = std::move(other.manufacturerName);
+    
+    names = std::move(other.names);
+    previousSamples = std::move(other.previousSamples);
+    pastSample = std::move(other.pastSample);
+}
+
+Disk &Disk::operator=(Disk &&other) noexcept{
+    if(this != &other){
+        processes = std::move(other.processes);
+        name = std::move(other.name);
+        diskNumber = std::move(other.diskNumber);
+        diskCapacity = std::move(other.diskCapacity);
+        Type = std::move(other.Type);
+        manufacturerName = std::move(other.manufacturerName);
+        
+        names = std::move(other.names);
+        previousSamples = std::move(other.previousSamples);
+        pastSample = std::move(other.pastSample);
+    }
+    return *this;
+}
+
+std::vector<std::wstring> Disk::diskNames()
+{
     std::vector<std::wstring> names;
 
     DWORD count = GetLogicalDriveStringsW(0, NULL);
@@ -205,7 +260,6 @@ int Disk::diskNumberFromName(std::wstring &name){
 }
 
 unsigned int Disk::activeTime(){
-    // auto map = std::unordered_map<std::wstring, unsigned int>();
     unsigned int active = 0;
     HRESULT hres = CoInitializeEx(0, COINIT_MULTITHREADED);
     if(FAILED(hres)){
@@ -278,7 +332,6 @@ unsigned int Disk::activeTime(){
         if(name.bstrVal && std::wstring_view(name.bstrVal) == this->name){
             active = 100 - std::stoi(time.bstrVal);
         }
-        //map.insert({name.bstrVal, 100 - std::stoi(time.bstrVal)});
 
         VariantClear(&name);
         VariantClear(&time);
@@ -290,54 +343,15 @@ unsigned int Disk::activeTime(){
     pLoc->Release();
     CoUninitialize();
     return active;
-    // return map;
 }
 
-double Disk::responseTime(){
-    //std::unordered_map<std::wstring, double> rTime;
-    double rTime = 0;
-    PDH_HQUERY ph;
-    PDH_HCOUNTER hc;
-    PDH_FMT_COUNTERVALUE val;
-
-    std::wstring nameCopy = name;
-    nameCopy.erase(2); //Each name is formatted as L"C:\\"
-    PDH_STATUS status = PdhOpenQuery(NULL, 0, &ph);
-    if(status != ERROR_SUCCESS){
-        throw std::runtime_error(GeneralFunctions::formattedError("Opening Query For Disk", status));
-    }
-
-    std::wstring path = L"\\PhysicalDisk(" + std::to_wstring(diskNumber) + L" " + nameCopy + L")\\Avg. Disk sec/Transfer";
-    const std::string counterPath = GeneralFunctions::wStringToString(path);
-    status = PdhAddCounterA(ph, counterPath.c_str(), 0, &hc);
-    if(status != ERROR_SUCCESS){
-        PdhCloseQuery(ph);
-        throw std::runtime_error(GeneralFunctions::formattedError("Adding Counter For Disk Rsp. Time", status));
-    }
-
-    PdhCollectQueryData(ph);
-    std::this_thread::sleep_for(seconds(1));
-    PdhCollectQueryData(ph);
-
-    status = PdhGetFormattedCounterValue(hc, PDH_FMT_DOUBLE, NULL, &val);
-    if(status != ERROR_SUCCESS){
-        PdhCloseQuery(ph);
-        throw std::runtime_error(GeneralFunctions::formattedError("Getting Disk Rsp. Counter Value", status));
-    }
-
-    //rTime.insert({*it, val.doubleValue * 1000.0});
-    rTime = val.doubleValue * 1000.0;
-    PdhCloseQuery(ph);
-    return rTime;
-}
-
-void Disk::readAndWriteSpeed(double &readUsage, double &writeUsage, std::exception_ptr &ptr){
+void Disk::readAndWriteSpeed(double &readUsage, double &writeUsage, double &responseTime, std::exception_ptr &ptr){
     SampleOutcome outcome = SampleOutcome::NoSuccess;
     try{
-        SampleOutcome res = sampleReadAndWrite(readUsage, writeUsage);
+        SampleOutcome res = sampleReadAndWrite(readUsage, writeUsage, responseTime);
         switch(res){
             case SampleOutcome::NoSuccess:
-                res = sampleReadAndWrite(readUsage, writeUsage); 
+                res = sampleReadAndWrite(readUsage, writeUsage, responseTime); 
                 if(res == SampleOutcome::ReadOnlySuccess || res == SampleOutcome::WriteOnlySuccess || res == SampleOutcome::BothSuccess){
                     outcome = res;
                 }
@@ -350,9 +364,10 @@ void Disk::readAndWriteSpeed(double &readUsage, double &writeUsage, std::excepti
         ptr = std::current_exception();
     }
 
-    if(outcome == SampleOutcome::NoSuccess){
-        readUsage = -1;
-        writeUsage = -1;
+    if(outcome == SampleOutcome::NoSuccess){ //No I/O
+        readUsage = 0;
+        writeUsage = 0;
+        responseTime = 0;
     }
 }
 

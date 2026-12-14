@@ -3,14 +3,16 @@
 #include <gtest/gtest.h>
 #include <vector>
 #include <memory>
+#include <exception>
 
 GpuFactory gpuFac;
-GPU gpu = *(gpuFac.makeGPUs().at(0));
+GPU gpu = std::move(*(gpuFac.makeGPUs().at(0)));
 
 TEST(GPU, utilization){
-    auto a = gpuFac.makeGPUs();
-    EXPECT_NO_THROW(gpu.utilization());
-    EXPECT_TRUE(gpu.utilization() >= 0);
+    double u = -1;
+    std::exception_ptr a;
+    gpu.utilization(u, a);
+    EXPECT_TRUE(u != -1);
 }
 
 TEST(GPU, VRAM){

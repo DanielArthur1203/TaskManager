@@ -1,5 +1,7 @@
 #include "gpu_factory.hpp"
 #include <windows.h>
+#include <winternl.h>
+#include <d3dkmthk.h>
 #include <pdh.h>
 #include <dxgi.h>
 #include <dxgi1_4.h>
@@ -141,15 +143,33 @@ std::vector<std::wstring> GpuFactory::gpuNames(){
     return names;
 }
 
+std::vector<UINT> GpuFactory::nodeCount(const std::vector<LUID> &luids){
+    std::vector<UINT> nodeCounts;
+
+    for(const auto luid: luids){
+        D3DKMT_QUERYSTATISTICS stats = {};
+        stats.Type = D3DKMT_QUERYSTATISTICS_ADAPTER;
+        stats.AdapterLuid = luid;
+
+        if(!NT_SUCCESS(D3DKMTQueryStatistics(&stats))){
+            std::string err = "Failed to query D3DKMT stats";
+            throw std::runtime_error(err);
+        }
+        nodeCounts.push_back(stats.QueryResult.AdapterInformation.NodeCount);
+    }
+    return nodeCounts;
+}
+
 std::vector<std::unique_ptr<GPU>> GpuFactory::makeGPUs(){
     std::vector<std::unique_ptr<GPU>> gpus;
     std::vector<LUID> luids = getLuids();
     std::vector<uint64_t> ids = deviceIds();
     std::vector<std::wstring> names = gpuNames();
+    std::vector<UINT> nodeCounts = nodeCount(luids);
 
     int i = 0;
     for(const auto& id: ids){
-        gpus.push_back(std::make_unique<GPU>(id, luids.at(i), names.at(i)));
+        gpus.push_back(std::make_unique<GPU>(id, luids.at(i), names.at(i), nodeCounts.at(i)));
         i++;
     }
     return gpus;

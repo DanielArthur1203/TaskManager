@@ -1,77 +1,107 @@
 #include "gpu.hpp"
 #include "general_functions.hpp"
 #include <windows.h>
+#include <winternl.h>
 #include <pdh.h>
 #include <dxgi.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
+#include <d3dkmthk.h>
 #include <vector>
 #include <string>
 #include <chrono>
 #include <thread>
 #include <format>
 #include <cmath>
-#include <PdhMsg.h>
 
 using namespace std::chrono;
 using namespace Microsoft::WRL;
 
-double GPU::utilization(){
-    //std::unordered_map<uint64_t, double> utilization;
-    double utilization = 0;
-    PDH_HQUERY q = NULL;
-    PDH_HCOUNTER count = NULL;
-
-    PDH_STATUS status = PdhOpenQuery(NULL, 0, &q);
-    if(status != ERROR_SUCCESS){
-        throw std::runtime_error(GeneralFunctions::formattedError("Opening Query For GPU Utilization", status));
+UtilizationSample GPU::utilizationSnap(){
+    UtilizationSample sample{};
+    
+    if(frequency == nullptr){
+        frequency = std::make_unique<LARGE_INTEGER>();
+        QueryPerformanceFrequency(&*(frequency));
     }
+    QueryPerformanceCounter(&sample.time);
 
-    status = PdhAddCounterW(q, L"\\GPU Engine(*)\\Utilization Percentage", 0, &count);
-    if(status != ERROR_SUCCESS){
-        PdhCloseQuery(q);
-        throw std::runtime_error(GeneralFunctions::formattedError("Adding Counter For GPU Utilization", status));
-    }
+    for(UINT id = 0; id < nodeCount; id++){
+        D3DKMT_QUERYSTATISTICS stats = {};
+        stats.Type = D3DKMT_QUERYSTATISTICS_NODE;
+        stats.AdapterLuid = luid;
+        stats.QueryNode.NodeId = id;
 
-    PdhCollectQueryData(q);
-    std::this_thread::sleep_for(seconds(1));
-    PdhCollectQueryData(q);
-
-    DWORD buff = 0;
-    DWORD itemCount = 0;
-
-    PdhGetFormattedCounterArrayW(count, PDH_FMT_DOUBLE, &buff, &itemCount, NULL);
-
-    if(buff > 0){
-        std::vector<BYTE> b(buff);
-        PPDH_FMT_COUNTERVALUE_ITEM_W items = reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(b.data());
-
-        if(PdhGetFormattedCounterArrayW(count, PDH_FMT_DOUBLE, &buff, &itemCount, items) == ERROR_SUCCESS){
-            double usage = 0;
-            for(int i = 0; i < itemCount; i++){ 
-                std::string hexString = std::format("{:016X}", id);
-                std::wstring_view name = items[i].szName;
-
-                int sizeNeeded = MultiByteToWideChar(CP_UTF8, 0, &hexString[0], hexString.size(), NULL, 0);
-
-                std::wstring wideHex(sizeNeeded, '\0');
-                MultiByteToWideChar(CP_UTF8, 0, &hexString[0], hexString.size(), &wideHex[0], sizeNeeded);
-
-                size_t pos = wideHex.find_first_not_of(L'0');
-                if(pos != std::wstring::npos){
-                    wideHex.erase(0, pos);
-                }
-
-                if(name.find(wideHex) != std::wstring::npos){
-                    usage += items[i].FmtValue.doubleValue;
-                }
-            }
-            //utilization.insert({*it, std::ceil(usage)});
-            utilization = std::ceil(usage);
+        if(NT_SUCCESS(D3DKMTQueryStatistics(&stats))){
+            sample.runningTime += stats.QueryResult.NodeInformation.GlobalInformation.RunningTime.QuadPart;
+        }
+        else{
+            std::string err = "D3DKMT stats query failed";
+            throw std::runtime_error(err);
         }
     }
-    PdhCloseQuery(q);
-    return utilization;
+    return sample;
+}
+
+bool GPU::sampleUtilization(double &utilization){
+    UtilizationSample current = utilizationSnap();
+    if(!pastSample){
+        pastSample = std::make_unique<UtilizationSample>(std::move(current));
+        return false;
+    }
+
+    UtilizationSample previous = *pastSample;
+    const double timeElapsed = static_cast<double>(current.time.QuadPart - previous.time.QuadPart) * 10000000.0 / (*frequency).QuadPart;
+    if(timeElapsed == 0){
+        return false;
+    }
+
+    const double gpuDelta = static_cast<double>(current.runningTime - previous.runningTime);
+    utilization = (gpuDelta / (timeElapsed)) * 100.0;
+    *pastSample = current;
+    return true;
+}
+
+GPU::GPU(GPU &&other) noexcept{
+    id = std::move(other.id);
+    luid = std::move(other.luid);
+    name = std::move(other.name);
+    frequency = std::move(other.frequency);
+    nodeCount = std::move(other.nodeCount);
+    pastSample = std::move(other.pastSample);
+}
+
+GPU &GPU::operator=(GPU &&other) noexcept{
+    if(this != &other){
+        id = std::move(other.id);
+        luid = std::move(other.luid);
+        name = std::move(other.name);
+        frequency = std::move(other.frequency);
+        nodeCount = std::move(other.nodeCount);
+        pastSample = std::move(other.pastSample);
+    }
+    return *this;
+}
+
+void GPU::utilization(double &utilization, std::exception_ptr &ptr){
+    bool hasAny = false;
+    try{
+        bool res = sampleUtilization(utilization);
+        if(!res){
+            if(sampleUtilization(utilization)){
+                hasAny = true;
+            }
+        }
+    }
+    catch(const std::exception &e){
+        ptr = std::current_exception();
+    }
+    catch(...){
+        ptr = std::current_exception();
+    }
+    if(!hasAny){
+        utilization = 0;
+    }
 }
 
 double GPU::VRAM(){
