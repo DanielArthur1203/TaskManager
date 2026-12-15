@@ -3,13 +3,77 @@
 
 #include <windows.h>
 #include <pdh.h>
-#include <tlhelp32.h>
-#include <pdhmsg.h>
 #include <intsafe.h>
 #include <string>
 #include <stdexcept>
+#include <type_traits>
+#include <functional>
 
 namespace GeneralFunctions{
+
+    enum class SampleOutcome{
+        ReadOnlySuccess,
+        WriteOnlySuccess,
+        BothSuccess,
+        NoSuccess
+    };
+    
+    template<auto SnapFunction, typename Obj, typename... Vals>
+    requires std::invocable<decltype(SnapFunction), Obj, Vals&...> &&
+        std::is_enum_v<std::invoke_result_t<decltype(SnapFunction), Obj, Vals&...>> &&
+        (std::same_as<Vals, double> && ...) &&
+        std::is_pointer_v<Obj> && std::is_object_v<std::remove_pointer_t<Obj>>
+    inline void fillMultipleTargetSampleVals(Obj obj, Vals&... vals){
+        GeneralFunctions::SampleOutcome outcome = GeneralFunctions::SampleOutcome::NoSuccess;
+        try{
+            GeneralFunctions::SampleOutcome res = std::invoke(SnapFunction, obj, vals...);
+            switch(res){
+                case GeneralFunctions::SampleOutcome::NoSuccess:
+                    res = std::invoke(SnapFunction, obj, vals...);
+                    if(res == GeneralFunctions::SampleOutcome::ReadOnlySuccess || res == GeneralFunctions::SampleOutcome::WriteOnlySuccess || res == GeneralFunctions::SampleOutcome::BothSuccess){
+                        outcome = res;
+                    }
+            }
+        }
+        catch(const std::exception& e){
+            throw e;
+        }
+        catch(...){
+            std::exception_ptr ptr = std::current_exception();
+            std::rethrow_exception(ptr);
+        }
+
+        if(outcome == GeneralFunctions::SampleOutcome::NoSuccess){
+            ((vals = 0.0), ...);
+        }
+    }
+
+    template<auto SnapFunction, typename Obj, typename... Vals>
+    requires std::invocable<decltype(SnapFunction), Obj, Vals&...> &&
+        std::same_as<std::invoke_result_t<decltype(SnapFunction), Obj, Vals&...>, bool> &&
+        (std::same_as<Vals, double> && ...) &&
+        std::is_pointer_v<Obj> && std::is_object_v<std::remove_pointer_t<Obj>>
+    inline void fillMultipleTargetSampleVals(Obj obj, Vals&... vals){
+        bool hasAny = false;
+        try{
+            bool res = std::invoke(SnapFunction, obj, vals...);
+            if(!res){
+                if(std::invoke(SnapFunction, obj, vals...)){
+                    hasAny = true;
+                }
+            }
+        }
+        catch(const std::exception& e){
+            throw e;
+        }
+        catch(...){
+            std::exception_ptr ptr = std::current_exception();
+            std::rethrow_exception(ptr);
+        }
+        if(!hasAny){
+            ((vals = 0.0), ...);
+        }
+    }
     //Helper to convert wstring to string
     inline std::string wStringToString(const std::wstring& string){
         if (string.empty()) {

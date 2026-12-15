@@ -3,7 +3,7 @@
 #include "wifi_factory.hpp"
 
 WifiFactory wifiFac;
-WiFi wifi = *(wifiFac.makeWiFi().at(0));
+WiFi wifi = std::move(*(wifiFac.makeWiFi().at(0)));
 
 TEST(WiFi, sendRate){
     EXPECT_NO_THROW(wifi.sendRate());

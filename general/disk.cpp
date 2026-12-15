@@ -127,11 +127,11 @@ DiskReadWriteSample Disk::readWriteSnap(){
     return sample;
 }
 
-SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, double &responseTime){
+GeneralFunctions::SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, double &responseTime){
     DiskReadWriteSample current = readWriteSnap();
     if(!pastSample){
         pastSample = std::make_unique<DiskReadWriteSample>(std::move(current));
-        return SampleOutcome::NoSuccess;
+        return GeneralFunctions::SampleOutcome::NoSuccess;
     }
 
     DiskReadWriteSample previous = std::move(*pastSample);
@@ -140,7 +140,7 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, do
     const auto writeElapsedMs = current.writeSample->sampledAtMs - previous.writeSample->sampledAtMs;
 
     if(readElapsedMs == 0 && writeElapsedMs == 0){
-        return SampleOutcome::NoSuccess;
+        return GeneralFunctions::SampleOutcome::NoSuccess;
     }
 
     const auto readDelta = current.readSample->readUsage - previous.readSample->readUsage;
@@ -160,7 +160,7 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, do
         if(totalOps > 0 && totalTimeDelta != 0){
             responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
         }
-        return SampleOutcome::WriteOnlySuccess;
+        return GeneralFunctions::SampleOutcome::WriteOnlySuccess;
     }
     else if(writeElapsedMs == 0){
         readUsage = static_cast<double>(readDelta) / (static_cast<double>(readElapsedMs) / 1000.0);
@@ -169,7 +169,7 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, do
         if(totalOps > 0 && totalTimeDelta != 0){
             responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
         }
-        return SampleOutcome::ReadOnlySuccess;
+        return GeneralFunctions::SampleOutcome::ReadOnlySuccess;
     }
 
     writeUsage = static_cast<double>(writeDelta) / (static_cast<double>(writeElapsedMs) / 1000.0);
@@ -181,7 +181,7 @@ SampleOutcome Disk::sampleReadAndWrite(double &readUsage, double &writeUsage, do
             responseTime = static_cast<double>(totalTimeDelta) / (totalOps * 10000.0);
     }
     *pastSample = std::move(current);
-    return SampleOutcome::BothSuccess;
+    return GeneralFunctions::SampleOutcome::BothSuccess;
 }
 
 Disk::Disk(Disk &&other) noexcept{
@@ -346,28 +346,14 @@ unsigned int Disk::activeTime(){
 }
 
 void Disk::readAndWriteSpeed(double &readUsage, double &writeUsage, double &responseTime, std::exception_ptr &ptr){
-    SampleOutcome outcome = SampleOutcome::NoSuccess;
     try{
-        SampleOutcome res = sampleReadAndWrite(readUsage, writeUsage, responseTime);
-        switch(res){
-            case SampleOutcome::NoSuccess:
-                res = sampleReadAndWrite(readUsage, writeUsage, responseTime); 
-                if(res == SampleOutcome::ReadOnlySuccess || res == SampleOutcome::WriteOnlySuccess || res == SampleOutcome::BothSuccess){
-                    outcome = res;
-                }
-        }
+        GeneralFunctions::fillMultipleTargetSampleVals<&Disk::sampleReadAndWrite>(this, readUsage, writeUsage, responseTime);
     }
-    catch(const std::exception& e){
+    catch(const std::exception&){
         ptr = std::current_exception();
     }
     catch(...){
         ptr = std::current_exception();
-    }
-
-    if(outcome == SampleOutcome::NoSuccess){ //No I/O
-        readUsage = 0;
-        writeUsage = 0;
-        responseTime = 0;
     }
 }
 

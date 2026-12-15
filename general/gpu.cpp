@@ -84,23 +84,14 @@ GPU &GPU::operator=(GPU &&other) noexcept{
 }
 
 void GPU::utilization(double &utilization, std::exception_ptr &ptr){
-    bool hasAny = false;
     try{
-        bool res = sampleUtilization(utilization);
-        if(!res){
-            if(sampleUtilization(utilization)){
-                hasAny = true;
-            }
-        }
+        GeneralFunctions::fillMultipleTargetSampleVals<&GPU::sampleUtilization>(this, utilization);
     }
-    catch(const std::exception &e){
+    catch(const std::exception){
         ptr = std::current_exception();
     }
     catch(...){
         ptr = std::current_exception();
-    }
-    if(!hasAny){
-        utilization = 0;
     }
 }
 

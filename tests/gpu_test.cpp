@@ -4,6 +4,7 @@
 #include <vector>
 #include <memory>
 #include <exception>
+#include <iostream>
 
 GpuFactory gpuFac;
 GPU gpu = std::move(*(gpuFac.makeGPUs().at(0)));

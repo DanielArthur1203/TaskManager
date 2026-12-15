@@ -245,23 +245,14 @@ void Cpu::processNameTotalUsage(std::vector<DWORD>& pids, std::variant<double, s
 }
 
 void Cpu::utilization(double &usage, std::exception_ptr &ptr){
-    bool hasAny = false;
     try{
-        bool res = sampleUtilization(usage);
-        if(!res){ //first is guaranteed to be false so call again
-            if(sampleUtilization(usage)){
-                hasAny = true; //usage was set properly 
-            }
-        }
+        GeneralFunctions::fillMultipleTargetSampleVals<&Cpu::sampleUtilization>(this, usage);
     }
-    catch(const std::exception& e){
+    catch(const std::exception&){
         ptr = std::current_exception();
     }
     catch(...){
         ptr = std::current_exception();
-    }
-    if(!hasAny){
-        usage = -1; //Might change usage to a variant later idk
     }
 }
 

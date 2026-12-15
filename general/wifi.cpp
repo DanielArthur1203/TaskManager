@@ -44,6 +44,79 @@ std::string WiFi::phyToString(DOT11_PHY_TYPE &phy) noexcept{
     return "Unknown";
 }
 
+WifiSendReceiveSample WiFi::sendReceiveSnap(){
+    WifiSendReceiveSample sample;
+    MIB_IF_ROW2 sendAndReceive = {0};
+    sendAndReceive.InterfaceIndex = adapterIndex;
+
+    DWORD res = GetIfEntry2(&sendAndReceive);
+    if(res != NO_ERROR){
+        std::string err = "Send Rate Retrieval Failed With netioapi Code " + std::to_string(res);
+        throw std::runtime_error(err);
+    }
+
+    unsigned long long sendO = sendAndReceive.OutOctets;
+    unsigned long long receiveO = sendAndReceive.InOctets;
+
+    sample.sendSample->outOctets = sendO;
+    sample.receiveSample->inOctets = receiveO;
+
+    sample.receiveSample->time = sample.sendSample->time = GetTickCount64();
+    return sample;
+}
+
+GeneralFunctions::SampleOutcome WiFi::sampleSendAndReceive(double &send, double &receive){
+    WifiSendReceiveSample current = sendReceiveSnap();
+    if(!pastSample){
+        pastSample = std::make_unique<WifiSendReceiveSample>(std::move(current));
+        return GeneralFunctions::SampleOutcome::NoSuccess;
+    }
+
+    WifiSendReceiveSample previous = std::move(*pastSample);
+
+    const auto sendElapsedTime = current.sendSample->time - previous.sendSample->time;
+    const auto receiveElapsedTime = current.receiveSample->time - previous.receiveSample->time;
+
+    if(sendElapsedTime == 0 && receiveElapsedTime == 0){
+        return GeneralFunctions::SampleOutcome::NoSuccess;
+    }
+
+    const auto sendDelta = current.sendSample->outOctets - previous.sendSample->outOctets;
+    const auto receiveDelta = current.receiveSample->inOctets - previous.receiveSample->inOctets;
+
+    if(sendElapsedTime == 0){
+        receive = static_cast<double>(receiveDelta) / (static_cast<double>(receiveElapsedTime) / 10000.0);
+        receive = std::round(receive * 100.0) / 100.0;
+        return GeneralFunctions::SampleOutcome::ReadOnlySuccess;
+    }
+    else if(receiveElapsedTime == 0){
+        send = static_cast<double>(sendDelta) / (static_cast<double>(sendElapsedTime) / 10000.0);
+        send = std::round(send * 100.0) / 100.0;
+        return GeneralFunctions::SampleOutcome::WriteOnlySuccess;
+    }
+
+    receive = static_cast<double>(receiveDelta) / (static_cast<double>(receiveElapsedTime) / 10000.0);
+    receive = std::round(receive * 100.0) / 100.0;
+    send = static_cast<double>(sendDelta) / (static_cast<double>(sendElapsedTime) / 10000.0);
+    send = std::round(send * 100.0) / 100.0;
+
+    *pastSample = std::move(current);
+    return GeneralFunctions::SampleOutcome::BothSuccess;
+}
+
+WiFi::WiFi(WiFi &&other){
+    adapterIndex = std::move(other.adapterIndex);
+    adapterName = std::move(other.adapterName);
+}
+
+WiFi &WiFi::operator=(WiFi &&other){
+    if(this != &other){
+        adapterIndex = std::move(other.adapterIndex);
+        adapterName = std::move(other.adapterName);
+    }
+    return *this;
+}
+
 double WiFi::sendRate(){
     //std::unordered_map<unsigned long, double> rates;
     double rates = 0;
@@ -116,6 +189,18 @@ double WiFi::receiveRate(){
     //rates.insert({*it, bPs * 8}); //bits to bytes
     rates = bPs * 8;
     return rates;
+}
+
+void WiFi::sendAndReceiveRate(double &send, double &receive, std::exception_ptr &ptr){
+    try{
+        GeneralFunctions::fillMultipleTargetSampleVals<&WiFi::sampleSendAndReceive>(this, send, receive);
+    }
+    catch(const std::exception &e){
+        ptr = std::current_exception();
+    }
+    catch(...){
+        ptr = std::current_exception();
+    }
 }
 
 std::wstring WiFi::SSID(){

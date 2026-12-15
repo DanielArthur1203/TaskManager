@@ -2,6 +2,7 @@
 #define DISK_HPP
 
 #include "processes.hpp"
+#include "general_functions.hpp"
 #include <unordered_map>
 #include <vector>
 #include <variant>
@@ -17,13 +18,6 @@ enum class DiskTypes{
     Remote = 4,
     CD_ROM = 5,
     RAMDisk = 6
-};
-
-enum class SampleOutcome{
-    ReadOnlySuccess,
-    WriteOnlySuccess,
-    BothSuccess,
-    NoSuccess
 };
 
 struct ProcessDiskSample{
@@ -67,7 +61,7 @@ class Disk{
         ProcessDiskSample processDiskSampleReformed(DWORD pid);
         bool sampleProcessUsage(DWORD pid, double& usage);
         DiskReadWriteSample readWriteSnap();
-        SampleOutcome sampleReadAndWrite(double& readUsage, double& writeUsage, double &responseTime);
+        GeneralFunctions::SampleOutcome sampleReadAndWrite(double& readUsage, double& writeUsage, double &responseTime);
         /*Returns a disks capacity in GiB
 
         Can be rather inaccurate since this method doesn't require elevated permissions 
