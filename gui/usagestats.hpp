@@ -4,6 +4,7 @@
 #include "../general/cpu.hpp"
 #include "../general/memory.hpp"
 #include "../general/disk.hpp"
+#include "../general/general_functions.hpp"
 #include <memory>
 #include <variant>
 #include <string>
@@ -18,13 +19,25 @@ struct DataHolder{
     int pid;
     std::vector<DWORD> pids;
 
+    //Idk how to not have to put 8 mutexes since it looks pretty bad
     mutable std::mutex mtx;
     mutable std::mutex mtx2;
     mutable std::mutex mtx3;
+    // mutable std::mutex mtx4;
+    // mutable std::mutex mtx5;
+    // mutable std::mutex mtx6;
+    // mutable std::mutex mtx7;
+    // mutable std::mutex mtx8;
 
     std::variant<double, std::string> cpuUsage = "N/A";
     std::variant<double, std::string> memoryUsage = "N/A";
     std::variant<double, std::string> diskUsage = "N/A";
+
+    // GeneralFunctions::DynamicCpuInfo cpuInfo{};
+    // GeneralFunctions::DynamicRAMInfo memoryInfo{};
+    // GeneralFunctions::DynamicDiskInfo diskInfo{};
+    // GeneralFunctions::DynamicWiFiInfo wifiInfo{};
+    // GeneralFunctions::DynamicGPUInfo gpuInfo{};
 };
 
 class UsageStatsDaemon{

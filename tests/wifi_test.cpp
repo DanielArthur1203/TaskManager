@@ -1,18 +1,17 @@
 #include <gtest/gtest.h>
 #include "wifi.hpp"
 #include "wifi_factory.hpp"
+#include <stdexcept>
 
 WifiFactory wifiFac;
 WiFi wifi = std::move(*(wifiFac.makeWiFi().at(0)));
 
-TEST(WiFi, sendRate){
-    EXPECT_NO_THROW(wifi.sendRate());
-    EXPECT_TRUE(wifi.sendRate() >= 0);
-}
-
-TEST(WiFi, receiveRate){
-    EXPECT_NO_THROW(wifi.receiveRate());
-    EXPECT_TRUE(wifi.receiveRate() >= 0);
+TEST(WiFi, sendAndReceiveRate){
+    double send, receive;
+    std::exception_ptr ptr = nullptr;
+    send = receive = -1;
+    wifi.sendAndReceiveRate(send, receive, ptr);
+    EXPECT_TRUE(send != -1 && receive != -1 && ptr == nullptr);
 }
 
 TEST(WiFi, SSID){

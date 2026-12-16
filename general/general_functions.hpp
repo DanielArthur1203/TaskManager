@@ -11,6 +11,41 @@
 
 namespace GeneralFunctions{
 
+    struct DynamicCpuInfo{
+        double cpuUtilization = -1;
+        double clockSpeed = -1;
+        unsigned int cpuThreadCount = -1;
+        unsigned int handleCount = -1;
+        std::string cpuUpTime = "N/A";
+    };
+    
+    struct DynamicRAMInfo{
+        double totalMemoryUsage = -1;
+        double percentageMemoryInfo = -1;
+        double totalCachedMemory = -1;
+        double commitLimit = -1;
+        double commitUsage = -1;
+        unsigned long pagePool = -1;
+        unsigned long nonPagePool = -1;
+    };
+
+    struct DynamicDiskInfo{
+        unsigned int diskActiveTime = -1;
+        double readUsage = -1;
+        double writeUsage = -1;
+        double responseTime = -1;
+    };
+
+    struct DynamicWiFiInfo{
+        double sendRate = -1;
+        double receiveRate = -1;
+    };
+
+    struct DynamicGPUInfo{
+        double vram = -1;
+        double sharedVRAM = -1;
+    };
+
     enum class SampleOutcome{
         ReadOnlySuccess,
         WriteOnlySuccess,
@@ -19,7 +54,7 @@ namespace GeneralFunctions{
     };
     
     template<auto SnapFunction, typename Obj, typename... Vals>
-    requires std::invocable<decltype(SnapFunction), Obj, Vals&...> &&
+    requires (std::invocable<decltype(SnapFunction), Obj, Vals&...>) &&
         std::is_enum_v<std::invoke_result_t<decltype(SnapFunction), Obj, Vals&...>> &&
         (std::same_as<Vals, double> && ...) &&
         std::is_pointer_v<Obj> && std::is_object_v<std::remove_pointer_t<Obj>>
@@ -49,7 +84,7 @@ namespace GeneralFunctions{
     }
 
     template<auto SnapFunction, typename Obj, typename... Vals>
-    requires std::invocable<decltype(SnapFunction), Obj, Vals&...> &&
+    requires (std::invocable<decltype(SnapFunction), Obj, Vals&...>) &&
         std::same_as<std::invoke_result_t<decltype(SnapFunction), Obj, Vals&...>, bool> &&
         (std::same_as<Vals, double> && ...) &&
         std::is_pointer_v<Obj> && std::is_object_v<std::remove_pointer_t<Obj>>
@@ -74,6 +109,17 @@ namespace GeneralFunctions{
             ((vals = 0.0), ...);
         }
     }
+    
+    //Trying to save lines copy pasting assign functions but the definition can get comically long
+    template <auto... AssignFunctions, typename Obj, typename... Vals>
+    requires (sizeof...(AssignFunctions) == sizeof...(Vals)) &&
+        ((std::is_invocable_v<decltype(AssignFunctions), Obj> && 
+        !std::is_void_v<std::invoke_result_t<decltype(AssignFunctions), Obj>>) && ...) &&
+        std::is_pointer_v<Obj> && std::is_object_v<std::remove_pointer_t<Obj>>
+    inline void assignValuesToFunctionResults(Obj obj, Vals&... vals){
+        ((vals = std::invoke(AssignFunctions, obj)), ...);
+    }
+
     //Helper to convert wstring to string
     inline std::string wStringToString(const std::wstring& string){
         if (string.empty()) {

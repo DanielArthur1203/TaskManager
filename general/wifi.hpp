@@ -39,10 +39,7 @@ class WiFi{
         WiFi(WiFi&& other);
         WiFi& operator=(WiFi&& other);
 
-        //Returns current send rate in bytes per sec
-        double sendRate();
-        //Returns current receive rate in bytes per sec
-        double receiveRate();
+        //Returns current send/receive rate in bytes per sec
         void sendAndReceiveRate(double &send, double &receive, std::exception_ptr &ptr);
         /* Returns the SSID of whatever WLAN device shows up first in WLAN_INTERFACE_INFO_LIST
             Not sure how to match this with a adapter index

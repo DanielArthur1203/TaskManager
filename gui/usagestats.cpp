@@ -135,6 +135,11 @@ void UsageStatsDaemon::updateUsageStats(const std::shared_ptr<DataHolder> &data,
     std::variant<double, std::string> cpuUsage = 0.0;
     std::variant<double, std::string> memoryUsage = 0.0;
     std::variant<double, std::string> diskUsage = 0.0;
+    // GeneralFunctions::DynamicCpuInfo cpuInfo{};
+    // GeneralFunctions::DynamicRAMInfo memoryInfo{};
+    // GeneralFunctions::DynamicDiskInfo diskInfo{};
+    // GeneralFunctions::DynamicWiFiInfo wifiInfo{};
+    // GeneralFunctions::DynamicGPUInfo gpuInfo{};
 
     cpu.processNameTotalUsage(data->pids, cpuUsage, error);
 
@@ -143,6 +148,17 @@ void UsageStatsDaemon::updateUsageStats(const std::shared_ptr<DataHolder> &data,
 
     disk.allProcessNameDiskUsage(data->pids, diskUsage, error);
 
+    //cpu.utilization(cpuInfo.cpuUtilization, error);
+
+    // GeneralFunctions::assignValuesToFunctionResults<&Cpu::cpuClockSpeed, &Cpu::threadCount, &Cpu::handleCount, &Cpu::upTime>(
+    //     &cpu, cpuInfo.clockSpeed, cpuInfo.cpuThreadCount,
+    //     cpuInfo.handleCount, cpuInfo.cpuUpTime);
+    
+    //Yeah idk about this one
+    // GeneralFunctions::assignValuesToFunctionResults<&MemoryInfo::getTotalPhysicalMemoryUsage, &MemoryInfo::getTotalCachedMemory,
+    //     &MemoryInfo::getSystemCommitLimit, &MemoryInfo::getCurrentCommitUsage, &MemoryInfo::getPagedPool, &MemoryInfo::getNonPagedPool>(&memory, memoryInfo.totalMemoryUsage,
+    //     memoryInfo.totalCachedMemory, memoryInfo.commitLimit, memoryInfo.commitUsage, memoryInfo.pagePool, memoryInfo.nonPagePool);
+            
     {
         std::scoped_lock lock(data->mtx, data->mtx2, data->mtx3);
         data->cpuUsage = std::move(cpuUsage);
